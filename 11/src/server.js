@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {timingSafeEqual} from 'node:crypto';
 import {pool, transaction} from './db.js';
 import {offerInput, validateSettings, validId, availabilityStates, reviewStates, applicationStates, actionStates} from './domain.js';
-import {createRejectionReason, saveOffer, saveAction, appendPublication, checkHistory, checkOffersBatch, mergeOffers, listOfferMerges, unmergeOffer} from './store.js';
+import {createRejectionReason, saveOffer, saveAction, appendPublication, updatePublication, makePrimaryPublication, deletePublication, checkHistory, checkOffersBatch, mergeOffers, listOfferMerges, unmergeOffer} from './store.js';
 import {workflowStatus,startRun,recoverRuns,runTask,finishRun,dispatchSearch} from './workflow.js';
 import {handleMcpHttp,integrationInfo} from './mcp.js';
 import {getSearchConfig,saveSearchConfig} from './search-config.js';
@@ -208,9 +208,9 @@ http.createServer(async (req, res) => {
       return send(res,200,(await pool.query(`SELECT summary.*,coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'url',p.url,'is_primary',p.is_primary) ORDER BY p.is_primary DESC,p.created_at,p.id) FROM publications p WHERE p.opportunity_id=summary.id),'[]'::jsonb) AS publications FROM offer_summary summary WHERE ($1::text IS NULL OR company ILIKE $1 OR title ILIKE $1) AND ($2::text IS NULL OR application_state=$2) ORDER BY updated_at DESC,id DESC LIMIT $3 OFFSET $4`,[url.searchParams.has('q')?`%${url.searchParams.get('q')}%`:null,state,...pagination(url)])).rows);
     }
     if (path === '/api/offers' && req.method === 'POST') return send(res,201,await saveOffer(null,offerInput(await body(req)),undefined,{requireRejectionReason:authenticated(req,process.env.MCP_TOKEN || '')}));
-    const match = path.match(/^\/api\/offers\/([0-9a-f-]{36})(?:\/(events|publications|actions|merge|merges|unmerge)(?:\/([0-9a-f-]{36}))?)?$/);
+    const match = path.match(/^\/api\/offers\/([0-9a-f-]{36})(?:\/(events|publications|actions|merge|merges|unmerge)(?:\/([0-9a-f-]{36})(?:\/(primary))?)?)?$/);
     if (match) {
-      const id=validId(match[1]), section=match[2], childId=match[3];
+      const id=validId(match[1]), section=match[2], childId=match[3],publicationAction=match[4];
       if (section==='merge' && req.method==='POST') return send(res,200,await mergeOffers(id,await body(req)));
       if (section==='unmerge' && childId && req.method==='POST') return send(res,200,await unmergeOffer(id,{...await body(req),source_id:childId}));
       if (section==='merges' && !childId && req.method==='GET') return send(res,200,await listOfferMerges(id));
@@ -240,6 +240,9 @@ http.createServer(async (req, res) => {
         if (queries[section]) return send(res,200,(await pool.query(queries[section],[id,...pagination(url)])).rows);
       }
       if (section === 'publications' && req.method === 'POST' && !childId) return send(res,201,await appendPublication(id,await body(req)));
+      if (section === 'publications' && req.method === 'PUT' && childId) return send(res,200,await updatePublication(id,childId,await body(req)));
+      if (section === 'publications' && req.method === 'POST' && childId && publicationAction==='primary') return send(res,200,await makePrimaryPublication(id,childId,await body(req)));
+      if (section === 'publications' && req.method === 'DELETE' && childId && !publicationAction) return send(res,200,await deletePublication(id,childId,await body(req)));
       if (section === 'actions' && ((req.method === 'POST' && !childId) || (req.method === 'PUT' && childId))) return send(res,childId?200:201,await saveAction(id,childId,await body(req)));
     }
     if (path === '/api/offers/check-batch' && req.method === 'POST') return send(res,200,await checkOffersBatch(await body(req)));

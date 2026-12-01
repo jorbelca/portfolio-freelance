@@ -2,7 +2,7 @@ export function cleanUrl(value) {
   if (!value) return null;
   const url = new URL(value);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Enlace público inválido');
-  url.hash = '';
+  if (!/^#\/oferta\/\d+\/?$/.test(url.hash)) url.hash = '';
   for (const key of [...url.searchParams.keys()]) {
     if (/^(utm_.*|tmp_ctoken|hash|requestParams|token|session|confirmation)$/i.test(key)) url.searchParams.delete(key);
   }

@@ -67,7 +67,17 @@ export async function saveOffer(id, input, version, {requireRejectionReason=fals
       const stampSubmission = !application && input.application_state === 'enviada' && input.submitted_at === undefined;
       await client.query('INSERT INTO applications(id,opportunity_id,state,submitted_at) VALUES($1,$2,$3,CASE WHEN $5 THEN now() ELSE $4::timestamptz END) ON CONFLICT(opportunity_id) DO UPDATE SET state=excluded.state,submitted_at=excluded.submitted_at,updated_at=now()',[randomUUID(),id,input.application_state,submitted,stampSubmission]);
     }
-    await addPublication(client,id,input.url);
+    if (input.url !== undefined) {
+      const currentPrimary=previous?(await client.query('SELECT url FROM publications WHERE opportunity_id=$1 AND is_primary FOR UPDATE',[id])).rows[0]?.url ?? null:null;
+      await addPublication(client,id,input.url);
+      if (previous && input.url !== currentPrimary) {
+        await client.query('UPDATE publications SET is_primary=false WHERE opportunity_id=$1',[id]);
+        if (input.url) {
+          const promoted=await client.query('UPDATE publications SET is_primary=true WHERE opportunity_id=$1 AND url=$2',[id,input.url]);
+          if (!promoted.rowCount) throw fail('No se pudo actualizar el enlace principal.',409);
+        }
+      }
+    }
     await recordEvent(client,id,previous?'updated':'created',input,input.reason);
     return {id};
   });
@@ -81,6 +91,66 @@ export async function appendPublication(id, raw) {
     await client.query('UPDATE opportunities SET version=version+1,updated_at=now() WHERE id=$1',[id]);
     await recordEvent(client,id,'publication_added',{url});
     return {id};
+  });
+}
+export async function updatePublication(id, publicationId, raw) {
+  if (typeof raw?.url !== 'string' || !raw.url || raw.url.length>2000) throw fail('Introduce un enlace público válido.');
+  const url=cleanUrl(raw.url);
+  if (!Number.isSafeInteger(raw.version)) throw fail('Falta la versión del proceso.');
+  validId(publicationId);
+  return transaction(async client => {
+    const offer=await lock(client,id);
+    if (offer.version!==raw.version) throw fail('El proceso cambió. Recarga antes de guardar.',409);
+    const current=(await client.query('SELECT id,url,is_primary FROM publications WHERE id=$1 AND opportunity_id=$2 FOR UPDATE',[publicationId,id])).rows[0];
+    if (!current) throw fail('Enlace no encontrado en este proceso.',404);
+    if (current.url===url) return {id};
+    const identity=publicationIdentity(url);
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[identity || url]);
+    const duplicate=(await client.query('SELECT id,opportunity_id,url FROM publications')).rows.find(item=>samePublication(item.url,url));
+    if (duplicate && duplicate.opportunity_id!==id) throw fail('El enlace pertenece a otro proceso. Revisa la posible duplicidad.',409);
+    if (duplicate && duplicate.id!==publicationId) throw fail('Este enlace ya está registrado en este proceso.',409);
+    const namespace=new URL(url).origin;
+    const source=(await client.query('INSERT INTO sources(id,namespace,label) VALUES($1,$2,$2) ON CONFLICT(namespace) DO UPDATE SET namespace=excluded.namespace RETURNING id',[randomUUID(),namespace])).rows[0];
+    await client.query('UPDATE publications SET source_id=$1,url=$2 WHERE id=$3 AND opportunity_id=$4',[source.id,url,publicationId,id]);
+    await client.query('UPDATE opportunities SET version=version+1,updated_at=now() WHERE id=$1',[id]);
+    await recordEvent(client,id,'publication_updated',{id:publicationId,previous_url:current.url,url,is_primary:current.is_primary});
+    return {id};
+  });
+}
+export async function makePrimaryPublication(id, publicationId, raw) {
+  if (!Number.isSafeInteger(raw?.version)) throw fail('Falta la versión del proceso.');
+  validId(publicationId);
+  return transaction(async client => {
+    const offer=await lock(client,id);
+    if (offer.version!==raw.version) throw fail('El proceso cambió. Recarga antes de guardar.',409);
+    const target=(await client.query('SELECT id,url,is_primary FROM publications WHERE id=$1 AND opportunity_id=$2 FOR UPDATE',[publicationId,id])).rows[0];
+    if (!target) throw fail('Enlace no encontrado en este proceso.',404);
+    if (target.is_primary) return {id};
+    const current=(await client.query('SELECT url FROM publications WHERE opportunity_id=$1 AND is_primary FOR UPDATE',[id])).rows[0];
+    await client.query('UPDATE publications SET is_primary=false WHERE opportunity_id=$1',[id]);
+    await client.query('UPDATE publications SET is_primary=true WHERE id=$1 AND opportunity_id=$2',[publicationId,id]);
+    await client.query('UPDATE opportunities SET version=version+1,updated_at=now() WHERE id=$1',[id]);
+    await recordEvent(client,id,'primary_publication_changed',{id:publicationId,previous_url:current?.url ?? null,url:target.url});
+    return {id};
+  });
+}
+export async function deletePublication(id, publicationId, raw) {
+  if (!Number.isSafeInteger(raw?.version)) throw fail('Falta la versión del proceso.');
+  validId(publicationId);
+  return transaction(async client => {
+    const offer=await lock(client,id);
+    if (offer.version!==raw.version) throw fail('El proceso cambió. Recarga antes de guardar.',409);
+    const current=(await client.query('SELECT id,url,is_primary FROM publications WHERE id=$1 AND opportunity_id=$2 FOR UPDATE',[publicationId,id])).rows[0];
+    if (!current) throw fail('Enlace no encontrado en este proceso.',404);
+    await client.query('DELETE FROM publications WHERE id=$1 AND opportunity_id=$2',[publicationId,id]);
+    let promoted=null;
+    if (current.is_primary) {
+      promoted=(await client.query('SELECT id,url FROM publications WHERE opportunity_id=$1 ORDER BY created_at,id LIMIT 1',[id])).rows[0] || null;
+      if (promoted) await client.query('UPDATE publications SET is_primary=true WHERE id=$1',[promoted.id]);
+    }
+    await client.query('UPDATE opportunities SET version=version+1,updated_at=now() WHERE id=$1',[id]);
+    await recordEvent(client,id,'publication_removed',{id:publicationId,url:current.url,is_primary:current.is_primary,promoted_id:promoted?.id ?? null,promoted_url:promoted?.url ?? null});
+    return {id,promoted_id:promoted?.id ?? null};
   });
 }
 export async function saveAction(opportunityId, actionId, raw) {

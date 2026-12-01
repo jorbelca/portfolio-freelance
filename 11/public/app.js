@@ -67,7 +67,7 @@ function render() {
   $('#count-rejected-percent').textContent=`(${offers.length ? Math.round(rejectedCount/offers.length*100) : 0}%)`;
   $('#count-active').textContent=offers.filter(item=>offerState(item)==='inscrita').length;
   for (const offer of visible) {
-    const row=document.createElement('tr'); row.dataset.offerId=offer.id; row.dataset.offerState=offerState(offer);
+    const row=document.createElement('tr'); row.className='offer-row'; row.dataset.offerId=offer.id; row.dataset.offerState=offerState(offer);
     for (const value of [offer.company,offer.title,'']) {
       const cell=document.createElement('td'); cell.textContent=value.replaceAll('_',' ').replaceAll('·','—'); row.append(cell);
     }
@@ -122,7 +122,9 @@ function render() {
     button.type='button'; button.setAttribute('aria-expanded',String(selected?.id===offer.id));
     button.setAttribute('aria-controls','offer-editor');
     button.id=`offer-${offer.id}-open`;
-    button.onclick=async()=>{try {if (selected?.id===offer.id) {$('#reset').click(); return;} await selectOffer(offer); render(); $('#offer-editor').scrollIntoView({behavior:'smooth',block:'nearest'});} catch(error) {message(error.message);}};
+    const toggleDetails=async()=>{try {if (selected?.id===offer.id) {$('#reset').click(); return;} await selectOffer(offer); render(); $('#offer-editor').scrollIntoView({behavior:'smooth',block:'nearest'});} catch(error) {message(error.message);}};
+    button.onclick=toggleDetails;
+    row.onclick=event=>{if(event.target.closest('button,select,a,input,textarea')) return; toggleDetails();};
     cell.append(button); row.append(cell); $('#offers').append(row);
     if (selected?.id===offer.id) {
       const detailRow=document.createElement('tr'), detailCell=document.createElement('td');
@@ -169,13 +171,12 @@ async function selectOffer(offer) {
   selected=offer;
   for (const key of fields) $('[name='+key+']').value=offer[key] || '';
   $('[name=submitted_on]').value=offer.submitted_at?.slice(0,10) || '';
-  $('[name=company]').readOnly=true;
   $('[name=status]').value=offerState(offer);
   showRejectionReasons(offer.rejection_reason_id);
   showRejectionFields();
   $('[name=status] option[value=pendiente]').disabled=offer.application_state!=='sin_candidatura';
-  $('[name=url]').readOnly=true;
-  $('#form-title').textContent='Gestionar proceso';
+  $('#form-title').textContent='Editar detalles de la oferta';
+  $('#offer-save').textContent='Guardar cambios';
   $('#offer-detail').hidden=false;
   const mergeSelect=$('#merge-form [name=source_id]');mergeSelect.replaceChildren(new Option('Selecciona el duplicado',''));
   for(const other of offers.filter(item=>item.id!==offer.id)) mergeSelect.add(new Option(`${other.company} — ${other.title} — ${offerState(other)}`,other.id));
@@ -189,8 +190,58 @@ async function selectOffer(offer) {
     $('#unmerge-submit').disabled=!latestMerge.undoable;
   }
   $('#publications').replaceChildren();
+  let publicationInstructions=$('#publication-instructions');
+  if(!publicationInstructions) {
+    publicationInstructions=document.createElement('p');
+    publicationInstructions.id='publication-instructions';
+    publicationInstructions.className='muted';
+    publicationInstructions.textContent='«Guardar cambios» guarda los detalles de la oferta. «Guardar URL» edita el enlace de esa fila; puedes cambiar cuál es el principal o quitar un enlace.';
+    $('#publications').before(publicationInstructions);
+  }
   for (const p of publications) {
-    const li=document.createElement('li'), a=document.createElement('a'); a.href=p.url; a.textContent=p.url; a.target='_blank'; a.rel='noopener noreferrer'; li.append(a); $('#publications').append(li);
+    const li=document.createElement('li'), form=document.createElement('form'), label=document.createElement('label'), input=document.createElement('input'), link=document.createElement('a'), button=document.createElement('button'), actions=document.createElement('div');
+    form.className='publication-edit';
+    actions.className='publication-actions';
+    label.textContent=p.is_primary?'Enlace principal':'Enlace alternativo';
+    input.type='url'; input.name='url'; input.required=true; input.maxLength=2000; input.value=p.url;
+    label.append(input);
+    link.href=p.url; link.textContent='Abrir enlace ↗'; link.target='_blank'; link.rel='noopener noreferrer';
+    button.type='submit'; button.textContent='Guardar URL';
+    form.append(label,link,button);
+    form.onsubmit=async event=>{
+      event.preventDefault(); button.disabled=true;
+      try {await api(`offers/${offer.id}/publications/${p.id}`,'PUT',{version:offer.version,url:input.value});}
+      catch(error) {
+        if(error.message==='El proceso cambió. Recarga antes de guardar.') {
+          try {
+            const latest=await api(`offers/${offer.id}`),latestPublications=await api(`offers/${offer.id}/publications`);
+            const current=latestPublications.find(item=>item.id===p.id);
+            if(!current || current.url!==p.url) throw new Error('Este enlace cambió mientras lo editabas. Recarga la oferta y revisa la URL antes de volver a guardar.');
+            selected=latest;
+            await api(`offers/${offer.id}/publications/${p.id}`,'PUT',{version:latest.version,url:input.value});
+          } catch(retryError) {message(retryError.message);button.disabled=false;return;}
+        } else {message(error.message);button.disabled=false;return;}
+      }
+      try {await refreshSelected();message('URL actualizada.');}
+      catch(error) {message(`URL guardada; no se pudo recargar el proceso: ${error.message}`);button.disabled=false;}
+    };
+    if(!p.is_primary) {
+      const primaryButton=document.createElement('button');
+      primaryButton.type='button';primaryButton.textContent='Hacer principal';
+      primaryButton.onclick=()=>mutatePublication(primaryButton,version=>api(`offers/${offer.id}/publications/${p.id}/primary`,'POST',{version}),'URL principal cambiada.');
+      actions.append(primaryButton);
+    }
+    const removeButton=document.createElement('button');
+    removeButton.type='button';removeButton.className='publication-remove';removeButton.textContent='Quitar URL';
+    removeButton.onclick=()=>{
+      const consequence=p.is_primary
+        ? publications.length>1?'\nSe hará principal otra URL de la oferta.':'\nLa oferta se quedará sin URL principal.'
+        : '';
+      if(!window.confirm(`¿Quitar esta URL de la oferta?\n${p.url}${consequence}`)) return;
+      mutatePublication(removeButton,version=>api(`offers/${offer.id}/publications/${p.id}`,'DELETE',{version}),'URL quitada.');
+    };
+    actions.append(removeButton);
+    li.append(form,actions); $('#publications').append(li);
   }
   $('#actions').replaceChildren();
   for (const action of actions) {
@@ -206,12 +257,31 @@ async function selectOffer(offer) {
   }
   if (!actions.length) $('#actions').textContent='No hay acciones registradas.';
 }
+async function mutatePublication(button, request, success) {
+  button.disabled=true;
+  try {await request(selected.version);}
+  catch(error) {
+    if(error.message==='El proceso cambió. Recarga antes de guardar.') {
+      try {await refreshSelected();message('La oferta cambió y se ha recargado. Revisa los enlaces y vuelve a intentarlo.');}
+      catch(refreshError) {message(`La oferta cambió y no se pudo recargar: ${refreshError.message}`);}
+    } else message(error.message);
+    button.disabled=false;
+    return;
+  }
+  try {await refreshSelected();message(success);}
+  catch(error) {message(`Cambio guardado; no se pudo recargar la oferta: ${error.message}`);}
+  finally {button.disabled=false;}
+}
 async function refreshSelected() {
   const id=selected.id; await load(); await selectOffer(offers.find(item=>item.id===id));
 }
 $('[name=company_id]').onchange=event=>{
   const company=companies.find(item=>item.id===event.target.value);
-  $('[name=company]').value=company?.name || ''; $('[name=company]').readOnly=Boolean(company);
+  $('[name=company]').value=company?.name || '';
+};
+$('[name=company]').oninput=event=>{
+  const company=companies.find(item=>item.id===$('[name=company_id]').value);
+  if(company && company.name!==event.target.value) $('[name=company_id]').value='';
 };
 $('#filter').onchange=render;
 $('#offer-company-search').oninput=render;
@@ -221,11 +291,13 @@ $('#reset-offer-filters').onclick=()=>{
   $('#offer-company-search').value=''; $('#offer-url-search').value=''; $('#offer-days-filter').value=''; $('#filter').value=''; render();
 };
 $('#reset').onclick=()=>{
-  selected=null; HTMLFormElement.prototype.reset.call($('#offer-form')); showRejectionFields(); $('[name=status] option[value=pendiente]').disabled=false; $('[name=company]').readOnly=false; $('[name=url]').readOnly=false;
-  $('#form-title').textContent='Registrar oferta'; $('#events').textContent='Selecciona una oferta.'; $('#offer-detail').hidden=true; render();
+  selected=null; HTMLFormElement.prototype.reset.call($('#offer-form')); showRejectionFields(); $('[name=status] option[value=pendiente]').disabled=false;
+  $('#form-title').textContent='Registrar oferta'; $('#offer-save').textContent='Guardar oferta'; $('#events').textContent='Selecciona una oferta.'; $('#offer-detail').hidden=true; render();
 };
+$('#offer-form').prepend($('#offer-save'));
 $('#offer-form').onsubmit=async event=>{
-  event.preventDefault(); const value=Object.fromEntries(new FormData(event.target));
+  event.preventDefault(); const value=Object.fromEntries(new FormData(event.target)),previous=selected;
+  let retrySaved=false;
   try {
     Object.assign(value,{availability:selected?.availability || 'desconocida',review_state:selected?.review_state || 'nueva',application_state:selected?.application_state || 'sin_candidatura'},statePatch(selected,value.status));
     if (value.submitted_on !== (selected?.submitted_at?.slice(0,10) || '')) value.submitted_at=value.submitted_on?`${value.submitted_on}T00:00:00.000Z`:null;
@@ -233,7 +305,26 @@ $('#offer-form').onsubmit=async event=>{
     value.rejection_reason_id=value.status==='rechazada' ? value.rejection_reason_id || null : null;
     delete value.status;
     if (selected) {value.version=selected.version; await api(`offers/${selected.id}`,'PUT',value);} else await api('offers','POST',value);
-  } catch(error) {message(error.message);return;}
+  } catch(error) {
+    if(selected && error.message==='El proceso cambió. Recarga antes de guardar.') {
+      try {
+        const latest=await api(`offers/${selected.id}`),keys=['company','company_id','title','url','availability','review_state','application_state','submitted_at','notes','rejection_reason_id'];
+        const dirty=keys.filter(key=>Object.hasOwn(value,key) && !Object.is(value[key],previous[key]));
+        const conflicts=dirty.filter(key=>!Object.is(latest[key],previous[key]) && !Object.is(latest[key],value[key]));
+        if(conflicts.length) {
+          selected=latest;
+          message('No se guardó porque cambiaron datos que también editaste. Tus cambios siguen en el formulario; revisa la versión actual y vuelve a guardar.');
+          return;
+        }
+        for(const key of keys) if(!dirty.includes(key)) value[key]=latest[key];
+        value.version=latest.version;
+        await api(`offers/${latest.id}`,'PUT',value);
+        selected=latest;
+        retrySaved=true;
+      } catch(retryError) {message(retryError.message);}
+    } else message(error.message);
+    if(!retrySaved) return;
+  }
   try {
     if (selected) await refreshSelected(); else {$('#reset').click(); await load();}
     message('Proceso e historial guardados.');

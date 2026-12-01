@@ -5,6 +5,8 @@ import {validateExtraction} from '../src/codex.js';
 import {readFileSync} from 'node:fs';
 test('limpia seguimiento conservando el ID público', () => {
   assert.equal(cleanUrl('https://jobs.example/j/123?utm_source=x&requestParams=secret#private'), 'https://jobs.example/j/123');
+  assert.equal(cleanUrl('https://empleate.gob.es/empleo/?utm_source=x#/oferta/1859059124'),'https://empleate.gob.es/empleo/#/oferta/1859059124');
+  assert.equal(cleanUrl('https://empleate.gob.es/empleo/#/oferta/1859059124'),'https://empleate.gob.es/empleo/#/oferta/1859059124');
   assert.throws(() => cleanUrl('javascript:alert(1)'));
   assert.throws(() => cleanUrl('https://user:secret@example.com'));
 });
