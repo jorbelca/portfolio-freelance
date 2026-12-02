@@ -33,6 +33,14 @@ test('URL search identifies Indra offers with and without a brand prefix',()=>{
   assert.equal(matchesOfferUrl(offer,`${variant}similar/`),false);
 });
 
+test('URL search matches a Viaplay Teamtailor URL to its saved NENT URL',()=>{
+  const saved='https://nent.teamtailor.com/jobs/8781717-junior-fullstack-developer';
+  const queried='https://careers.viaplaygroup.com/jobs/8781717-junior-fullstack-developer';
+  const offer={url:'https://example.com/job/123',publications:[{url:saved}]};
+  assert.equal(matchesOfferUrl(offer,queried),true);
+  assert.equal(matchesOfferUrl(offer,queried.replace('8781717','8781718')),false);
+});
+
 test('URL search finds the same EURES offer with language parameters',()=>{
   const saved='https://europa.eu/eures/portal/jv-se/jv-details/NjM3MTAyNSAxMjE';
   const variant=saved+'?jvDisplayLanguage=sv&lang=en';

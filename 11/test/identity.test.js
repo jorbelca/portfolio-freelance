@@ -7,6 +7,8 @@ test('reconoce variantes sin confundir tenant, portal ni enlaces genéricos',()=
   assert.equal(samePublication('https://emploive.com/home/jobs/8612917','https://emploive.com/jobs/8612917/junior'),true);
   assert.equal(samePublication('https://www.linkedin.com/jobs/view/dev-123456','https://es.linkedin.com/jobs/view/123456'),true);
   assert.equal(samePublication('https://boards.greenhouse.io/a/jobs/123','https://job-boards.greenhouse.io/a/jobs/123'),true);
+  assert.equal(samePublication('https://nent.teamtailor.com/jobs/8781717-junior-fullstack-developer','https://careers.viaplaygroup.com/jobs/8781717-junior-fullstack-developer'),true);
+  assert.equal(samePublication('https://nent.teamtailor.com/jobs/8781717-junior-fullstack-developer','https://careers.viaplaygroup.com/jobs/8781718-junior-fullstack-developer'),false);
   assert.equal(samePublication('https://apply.workable.com/a/j/AB12/','https://apply.workable.com/b/j/AB12/'),false);
   assert.equal(samePublication('https://jobs.smartrecruiters.com/a/123-dev','https://jobs.smartrecruiters.com/a/123-other'),true);
   assert.equal(publicationIdentity('https://example.com/careers'),null);

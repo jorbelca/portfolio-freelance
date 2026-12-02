@@ -128,6 +128,9 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
       'https://jobs.lever.co/a/12345678-abcd-1234-abcd-123456789abc',
       'https://api.smartrecruiters.com/v1/companies/a/postings/123',
       'https://emploive.com/home/jobs/8612917',
+      'https://nent.teamtailor.com/jobs/8781717-junior-fullstack-developer',
+      'https://careers.viaplaygroup.com/jobs/8781717-junior-fullstack-developer',
+      'https://careers.viaplaygroup.com/jobs/8781718-junior-fullstack-developer',
       workdaySaved,
       workdayVariant,
       indraSaved,
@@ -141,6 +144,12 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     await ok('add_publication',{offer_id:offer.id,url:'https://es.linkedin.com/jobs/view/dev-123456'});
     assert.deepEqual(await ok('check_offers_batch',{urls:['https://www.linkedin.com/jobs/view/123456','https://www.linkedin.com/jobs/view/123457']}),{results:[{url:'https://www.linkedin.com/jobs/view/123456',applied:true},{url:'https://www.linkedin.com/jobs/view/123457',applied:false}]});
     await admin.query("DELETE FROM publications WHERE url='https://es.linkedin.com/jobs/view/dev-123456'");
+    const teamtailorSaved='https://nent.teamtailor.com/jobs/8781717-junior-fullstack-developer';
+    const viaplayUrl='https://careers.viaplaygroup.com/jobs/8781717-junior-fullstack-developer';
+    await ok('add_publication',{offer_id:offer.id,url:teamtailorSaved});
+    assert.deepEqual(await ok('check_offers_batch',{urls:[viaplayUrl,viaplayUrl.replace('8781717','8781718')]}),{results:[{url:viaplayUrl,applied:true},{url:viaplayUrl.replace('8781717','8781718'),applied:false}]});
+    assert.equal((await ok('check_history',{url:viaplayUrl})).matches[0].id,offer.id);
+    await admin.query('DELETE FROM publications WHERE url=$1',[teamtailorSaved]);
     await ok('add_publication',{offer_id:offer.id,url:workdaySaved});
     const workdayUrls=[workdayVariant,workdayVariant.replace('r-20206-1','r-20206'),workdayVariant.replace('juliusbaer','another-company')];
     assert.deepEqual(await ok('check_offers_batch',{urls:workdayUrls}),{results:workdayUrls.map((url,index)=>({url,applied:index===0}))});
