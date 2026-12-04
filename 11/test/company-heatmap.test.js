@@ -40,3 +40,19 @@ test('agrupa nombres equivalentes con distintos IDs sin confundir empresas de no
   ]);
   assert.equal(stats.reduce((sum,company)=>sum+company.total,0),4);
 });
+
+test('ordena empresas por ofertas, aplicaciones, rechazos o nombre con desempate alfabético',()=>{
+  const offers=[
+    {company:'Beta',application_state:'rechazada_empresa'},
+    {company:'Beta',application_state:'enviada'},
+    {company:'Beta',application_state:'enviada'},
+    {company:'Alfa',application_state:'rechazada_empresa'},
+    {company:'Alfa',application_state:'rechazada_empresa'},
+    {company:'Gamma',application_state:'enviada'},
+  ];
+  assert.deepEqual(companyStats(offers).map(company=>company.name),['Beta','Alfa','Gamma']);
+  assert.deepEqual(companyStats(offers,'applications').map(company=>company.name),['Beta','Gamma','Alfa']);
+  assert.deepEqual(companyStats(offers,'rejected').map(company=>company.name),['Alfa','Beta','Gamma']);
+  assert.deepEqual(companyStats(offers,'name').map(company=>company.name),['Alfa','Beta','Gamma']);
+  assert.deepEqual(companyStats(offers,'unknown').map(company=>company.name),['Beta','Alfa','Gamma']);
+});

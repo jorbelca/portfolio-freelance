@@ -1,8 +1,14 @@
 import {offerState} from './offer-state.js';
 
 export const normalizeCompanyName=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
+const companySortOptions=[
+  {value:'offers',label:'Total'},
+  {value:'applications',label:'Más aplicaciones'},
+  {value:'rejected',label:'Más rechazos'},
+  {value:'name',label:'Nombre (A-Z)'}
+];
 
-export function companyStats(offers) {
+export function companyStats(offers, sort='offers') {
   const groups=new Map();
   for (const offer of offers) {
     const name=offer.company.normalize('NFKC').trim().replace(/\s+/g,' ');
@@ -12,7 +18,14 @@ export function companyStats(offers) {
     company.total++;
     company[offerState(offer)]++;
   }
-  return [...groups.values()].sort((a,b)=>b.total-a.total || a.name.localeCompare(b.name,'es'));
+  const compareName=(a,b)=>a.name.localeCompare(b.name,'es');
+  const comparisons={
+    offers:(a,b)=>b.total-a.total || compareName(a,b),
+    applications:(a,b)=>b.inscrita-a.inscrita || compareName(a,b),
+    rejected:(a,b)=>b.rechazada-a.rechazada || compareName(a,b),
+    name:compareName
+  };
+  return [...groups.values()].sort(Object.hasOwn(comparisons,sort)?comparisons[sort]:comparisons.offers);
 }
 
 export function companyColor(company,min,max) {
@@ -23,9 +36,15 @@ export function companyColor(company,min,max) {
 export function renderCompanyHeatmap(offers) {
   const grid=document.querySelector('#company-heatmap');
   const search=document.querySelector('#company-search');
+  const sort=document.querySelector('#company-sort');
+  const sortValue=document.querySelector('#company-sort-value');
   const detail=document.querySelector('#company-summary');
   grid.replaceChildren();
-  const stats=companyStats(offers);
+  const sortIndex=Number(sort.value);
+  const selectedSort=companySortOptions[sortIndex] || companySortOptions[0];
+  sortValue.textContent=selectedSort.label;
+  sort.setAttribute('aria-valuetext',selectedSort.label);
+  const stats=companyStats(offers,selectedSort.value);
   const rejections=stats.map(company=>company.rechazada);
   const min=rejections.length?Math.min(...rejections):0;
   const max=rejections.length?Math.max(...rejections):0;
@@ -59,6 +78,7 @@ export function renderCompanyHeatmap(offers) {
     document.querySelector('#company-count').textContent=`${stats.length} empresas${query?` — ${matches} coincidencias`:''}`;
   };
   search.oninput=highlight;
+  sort.oninput=()=>renderCompanyHeatmap(offers);
   detail.textContent=stats.length?'Selecciona una empresa para ver sus cifras.':'No hay empresas con ofertas registradas.';
   highlight();
 }
