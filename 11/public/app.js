@@ -1,5 +1,5 @@
 import {offerStates,offerState,statePatch} from './offer-state.js';
-import {filterPostulations,applicationsToday,rejectionsToday} from './postulations.js';
+import {filterPostulations,groupPostulations,applicationsToday,rejectionsToday} from './postulations.js';
 import {renderCompanyHeatmap} from './company-heatmap.js';
 import {launchBlocked,launchBlockReason,taskStatusLabel} from './workflow-state.js';
 const $ = selector => document.querySelector(selector);
@@ -45,9 +45,63 @@ function renderRejectionChart() {
     row.append(label,bar,value);chart.append(row);
   }
 }
+function renderActivityGroups() {
+  const period=['day','week','month'][Number($('#activity-period').value)];
+  const groups=groupPostulations(offers,period);
+  const chart=$('#activity-chart');
+  chart.replaceChildren();
+  $('#activity-empty').hidden=groups.length>0;
+  if (!groups.length) return;
+  const maxCount=Math.max(1,...groups.flatMap(group=>[group.applications,group.rejections]));
+  for (const group of groups) {
+    const row=document.createElement('li'),heading=document.createElement('h3');
+    row.className='activity-period-group';
+    heading.textContent=group.label;
+    row.append(heading);
+    const rejectionPercent=Math.round(group.rejections/(group.applications+group.rejections||1)*100);
+    for (const [kind,label,count] of [['applications','Postulaciones',group.applications],['rejections','Rechazos',group.rejections]]) {
+      const series=document.createElement('div'),seriesLabel=document.createElement('span'),track=document.createElement('div'),bar=document.createElement('span'),value=document.createElement('strong');
+      series.className='activity-series';
+      seriesLabel.className='activity-series-label';seriesLabel.textContent=label;
+      track.className='activity-track';track.setAttribute('role','img');track.setAttribute('aria-label',`${label}: ${count}${kind==='rejections'?`, ${rejectionPercent}% del total del período`:''}`);
+      bar.className=`activity-bar ${kind}`;bar.style.width=`${count/maxCount*100}%`;
+      value.className=`activity-value ${kind}`;
+      const countValue=document.createElement('span');countValue.textContent=count;value.append(countValue);
+      if (kind==='rejections') {
+        const percent=document.createElement('small');percent.className='activity-percent';percent.textContent=`(${rejectionPercent}%)`;value.append(percent);
+      }
+      track.append(bar);series.append(seriesLabel,track,value);row.append(series);
+    }
+    chart.append(row);
+  }
+}
+function setupActivityDisclosure() {
+  const section=$('.activity-summary'),controls=section.querySelector('.section-heading');
+  const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
+  const heading=document.createElement('span'),value=document.createElement('output'),slider=document.createElement('input'),options=document.createElement('span'),toolbar=document.createElement('div');
+  const periodControl=controls.querySelector('label');
+  details.id='activity-details';
+  summary.append($('#activity-heading'));
+  content.className='activity-content';
+  heading.className='activity-period-heading';heading.textContent='Agrupar por';
+  value.id='activity-period-value';value.htmlFor='activity-period';value.textContent='Día';
+  slider.type='range';slider.id='activity-period';slider.min='0';slider.max='2';slider.step='1';slider.value='0';
+  slider.setAttribute('aria-label','Agrupar por período');slider.setAttribute('aria-valuetext','Día');
+  options.className='activity-period-options';
+  for (const label of ['Día','Semana','Mes']) {const option=document.createElement('span');option.textContent=label;options.append(option);}
+  periodControl.className='activity-period-control';periodControl.replaceChildren(heading,value,slider,options);
+  toolbar.className='activity-chart-toolbar';toolbar.append($('.activity-legend'),periodControl);
+  content.append(toolbar,$('#activity-chart'),$('#activity-empty'));
+  details.append(summary,content);
+  section.replaceChildren(details);
+  details.open=false;
+  window.addEventListener('pageshow',()=>{details.open=false;},{once:true});
+}
+setupActivityDisclosure();
 function render() {
   renderCompanyHeatmap(offers);
   renderRejectionChart();
+  renderActivityGroups();
   renderTodayCounts();
   $('#offer-editor-home').append($('#offer-editor'));
   $('#offers').replaceChildren();
@@ -287,6 +341,12 @@ $('#filter').onchange=render;
 $('#offer-company-search').oninput=render;
 $('#offer-days-filter').onchange=render;
 $('#offer-url-search').oninput=()=>{if ($('#offer-url-search').value.trim()) $('#filter').value='';render();};
+$('#activity-period').oninput=event=>{
+  const label=['Día','Semana','Mes'][Number(event.currentTarget.value)];
+  $('#activity-period-value').textContent=label;
+  event.currentTarget.setAttribute('aria-valuetext',label);
+  renderActivityGroups();
+};
 $('#reset-offer-filters').onclick=()=>{
   $('#offer-company-search').value=''; $('#offer-url-search').value=''; $('#offer-days-filter').value=''; $('#filter').value=''; render();
 };
