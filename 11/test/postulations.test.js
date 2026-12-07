@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchesOfferUrl,filterPostulations,groupPostulations,applicationsToday,rejectionsToday} from '../public/postulations.js';
+import {matchesOfferUrl,filterPostulations,dailyPostulations,applicationsToday,rejectionsToday} from '../public/postulations.js';
 
 test('URL search matches primary and alternative URLs, ignores case and surrounding whitespace',()=>{
   const offer={url:'https://example.com/Job/123',publications:[{url:'https://portal.es/456'}]};
@@ -79,31 +79,21 @@ test('today rejection count uses the rejection change date in Madrid, not applic
   assert.equal(rejectionsToday([],new Date('2026-11-17T12:00:00Z')),0);
 });
 
-test('activity groups applications by submission date and rejections by Madrid change date',()=>{
+test('calendar counts applications by submission date and rejections by Madrid change date',()=>{
   const offers=[
     {application_state:'enviada',submitted_at:'2026-03-01T00:00:00Z'},
     {application_state:'rechazada_empresa',submitted_at:'2026-03-02T00:00:00Z',state_changed_at:'2026-03-01T23:30:00Z'},
     {application_state:'rechazada_empresa',submitted_at:'2026-02-28T00:00:00Z',state_changed_at:'2026-03-02T09:00:00Z'},
     {application_state:'sin_candidatura',submitted_at:'2026-03-02T00:00:00Z',state_changed_at:'2026-03-02T09:00:00Z'},
+    {application_state:'rechazada_empresa',state_changed_at:'no es una fecha'},
+    {application_state:'enviada',submitted_at:'2026-02-31T00:00:00Z'},
     {}
   ];
-  assert.deepEqual(groupPostulations(offers,'day').map(({key,applications,rejections})=>({key,applications,rejections})),[
-    {key:'2026-03-02',applications:1,rejections:2},
-    {key:'2026-03-01',applications:1,rejections:0},
-    {key:'2026-02-28',applications:1,rejections:0}
-  ]);
-  assert.deepEqual(groupPostulations(offers,'week').map(({key,applications,rejections})=>({key,applications,rejections})),[
-    {key:'2026-03-02',applications:1,rejections:2},
-    {key:'2026-02-23',applications:2,rejections:0}
-  ]);
-  assert.deepEqual(groupPostulations(offers,'month').map(({key,applications,rejections})=>({key,applications,rejections})),[
-    {key:'2026-03',applications:2,rejections:2},
-    {key:'2026-02',applications:1,rejections:0}
-  ]);
-});
-
-test('activity grouping rejects unsupported periods',()=>{
-  assert.throws(()=>groupPostulations([],'year'),/Agrupación inválida/);
+  assert.deepEqual(dailyPostulations(offers),{
+    '2026-03-01':{applications:1,rejections:0},
+    '2026-03-02':{applications:1,rejections:2},
+    '2026-02-28':{applications:1,rejections:0}
+  });
 });
 
 test('company or URL search combines with submission period and status filters',()=>{

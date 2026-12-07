@@ -1,11 +1,13 @@
 import {offerStates,offerState,statePatch} from './offer-state.js';
-import {filterPostulations,groupPostulations,applicationsToday,rejectionsToday} from './postulations.js';
+import {filterPostulations,dailyPostulations,applicationsToday,rejectionsToday} from './postulations.js';
 import {renderCompanyHeatmap} from './company-heatmap.js';
 import {launchBlocked,launchBlockReason,taskStatusLabel} from './workflow-state.js';
 const $ = selector => document.querySelector(selector);
 let searchConfig;
 const taskOffsets={},taskStatuses={};
 let offers=[], companies=[], rejectionReasons=[], selected=null, settings, workflow, runs=[], posting=false, requestId=null, selectedRunId=null;
+let activityCalendarView='month';
+let activityCalendarDate=new Date(`${new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'}).slice(0,7)}-01T00:00:00Z`);
 const fields=['company','company_id','title','url','notes'];
 document.addEventListener('invalid',event=>{for(let parent=event.target.parentElement;parent;parent=parent.parentElement) if(parent.tagName==='DETAILS') parent.open=true;},true);
 function message(text) {
@@ -45,53 +47,117 @@ function renderRejectionChart() {
     row.append(label,bar,value);chart.append(row);
   }
 }
-function renderActivityGroups() {
-  const period=['day','week','month'][Number($('#activity-period').value)];
-  const groups=groupPostulations(offers,period);
-  const chart=$('#activity-chart');
-  chart.replaceChildren();
-  $('#activity-empty').hidden=groups.length>0;
-  if (!groups.length) return;
-  const maxCount=Math.max(1,...groups.flatMap(group=>[group.applications,group.rejections]));
-  for (const group of groups) {
-    const row=document.createElement('li'),heading=document.createElement('h3');
-    row.className='activity-period-group';
-    heading.textContent=group.label;
-    row.append(heading);
-    const rejectionPercent=Math.round(group.rejections/(group.applications+group.rejections||1)*100);
-    for (const [kind,label,count] of [['applications','Postulaciones',group.applications],['rejections','Rechazos',group.rejections]]) {
-      const series=document.createElement('div'),seriesLabel=document.createElement('span'),track=document.createElement('div'),bar=document.createElement('span'),value=document.createElement('strong');
-      series.className='activity-series';
-      seriesLabel.className='activity-series-label';seriesLabel.textContent=label;
-      track.className='activity-track';track.setAttribute('role','img');track.setAttribute('aria-label',`${label}: ${count}${kind==='rejections'?`, ${rejectionPercent}% del total del período`:''}`);
-      bar.className=`activity-bar ${kind}`;bar.style.width=`${count/maxCount*100}%`;
-      value.className=`activity-value ${kind}`;
-      const countValue=document.createElement('span');countValue.textContent=count;value.append(countValue);
-      if (kind==='rejections') {
-        const percent=document.createElement('small');percent.className='activity-percent';percent.textContent=`(${rejectionPercent}%)`;value.append(percent);
-      }
-      track.append(bar);series.append(seriesLabel,track,value);row.append(series);
-    }
-    chart.append(row);
+const calendarWeekdays=['L','M','X','J','V','S','D'];
+const calendarMonthName=(year,month)=>new Date(Date.UTC(year,month,1)).toLocaleDateString('es-ES',{month:'long',timeZone:'UTC'});
+const capitalizeCalendarLabel=value=>value[0].toLocaleUpperCase('es-ES')+value.slice(1);
+function activityMaximum(days,prefix) {
+  let maximum=1;
+  for (const [date,counts] of Object.entries(days)) {
+    if (!date.startsWith(prefix)) continue;
+    maximum=Math.max(maximum,counts.applications+counts.rejections);
   }
+  return maximum;
+}
+function calendarMonth(year,month,days,maxTotal,compact=false) {
+  const table=document.createElement('table'),caption=document.createElement('caption'),head=document.createElement('thead'),headRow=document.createElement('tr'),body=document.createElement('tbody');
+  table.className=compact?'calendar-month calendar-month-compact':'calendar-month';
+  caption.textContent=capitalizeCalendarLabel(calendarMonthName(year,month));
+  for (const weekday of calendarWeekdays) {const cell=document.createElement('th');cell.scope='col';cell.textContent=weekday;headRow.append(cell);}
+  head.append(headRow);table.append(caption,head,body);
+  const firstDay=new Date(Date.UTC(year,month,1)),dayCount=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+  let date=1,offset=(firstDay.getUTCDay()+6)%7;
+  while (date<=dayCount) {
+    const row=document.createElement('tr');
+    for (let column=0;column<7;column++) {
+      const cell=document.createElement('td');
+      if ((date===1 && column<offset) || date>dayCount) {cell.className='calendar-empty';}
+      else {
+        const key=`${year}-${String(month+1).padStart(2,'0')}-${String(date).padStart(2,'0')}`,counts=days[key] || {applications:0,rejections:0};
+        const day=document.createElement('div'),number=document.createElement('span'),tooltip=document.createElement('span');
+        day.className='calendar-day';
+        const total=counts.applications+counts.rejections;
+        if (counts.applications && counts.rejections) {
+          day.classList.add('has-both');
+          day.style.setProperty('--application-share',`${(counts.applications/total*100).toFixed(1)}%`);
+        }
+        else if (counts.applications) day.classList.add('has-applications');
+        else if (counts.rejections) day.classList.add('has-rejections');
+        if (total) day.style.setProperty('--activity-intensity',(.15+.7*total/maxTotal).toFixed(2));
+        number.className='calendar-date';number.textContent=date;
+        for (const [kind,label] of [['applications','postulaciones'],['rejections','rechazos']]) {
+          if (!counts[kind]) continue;
+          const count=document.createElement('span');
+          count.className=`calendar-activity-count ${kind}`;
+          count.textContent=counts[kind];
+          count.setAttribute('aria-label',`${counts[kind]} ${label}`);
+          day.append(count);
+        }
+        const dateLabel=new Date(Date.UTC(year,month,date)).toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+        day.setAttribute('aria-label',`${dateLabel}: ${counts.applications} postulaciones, ${counts.rejections} rechazos`);
+        day.title=`${dateLabel}: ${counts.applications} postulaciones · ${counts.rejections} rechazos`;
+        tooltip.className='calendar-day-tooltip';
+        const tooltipDate=document.createElement('strong');tooltipDate.textContent=dateLabel;tooltip.append(tooltipDate);
+        for (const [kind,label] of [['applications','Postulaciones'],['rejections','Rechazos']]) {
+          const line=document.createElement('span'),name=document.createElement('span'),count=document.createElement('strong');
+          line.className=`calendar-tooltip-line ${kind}`;name.textContent=label;count.textContent=counts[kind];line.append(name,count);tooltip.append(line);
+        }
+        day.append(number,tooltip);cell.append(day);date++;
+      }
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.setAttribute('aria-label',`${calendarMonthName(year,month)} ${year}`);
+  return table;
+}
+function renderActivityCalendar() {
+  const calendar=$('#activity-calendar'),days=dailyPostulations(offers),year=activityCalendarDate.getUTCFullYear(),month=activityCalendarDate.getUTCMonth();
+  calendar.replaceChildren();
+  let visibleActivity=false;
+  if (activityCalendarView==='month') {
+    const label=new Date(Date.UTC(year,month,1)).toLocaleDateString('es-ES',{month:'long',year:'numeric',timeZone:'UTC'});
+    $('#activity-calendar-title').textContent=capitalizeCalendarLabel(label);
+    const prefix=`${year}-${String(month+1).padStart(2,'0')}-`;
+    calendar.append(calendarMonth(year,month,days,activityMaximum(days,prefix)));
+    visibleActivity=Object.keys(days).some(date=>date.startsWith(prefix));
+  } else {
+    $('#activity-calendar-title').textContent=year;
+    const yearGrid=document.createElement('div');yearGrid.className='calendar-year';
+    const prefix=`${year}-`,maximum=activityMaximum(days,prefix);
+    for (let index=0;index<12;index++) yearGrid.append(calendarMonth(year,index,days,maximum,true));
+    calendar.append(yearGrid);
+    visibleActivity=Object.keys(days).some(date=>date.startsWith(prefix));
+  }
+  $('#activity-view-month').setAttribute('aria-pressed',String(activityCalendarView==='month'));
+  $('#activity-view-year').setAttribute('aria-pressed',String(activityCalendarView==='year'));
+  $('#activity-calendar-empty').hidden=visibleActivity;
 }
 function setupActivityDisclosure() {
-  const section=$('.activity-summary'),controls=section.querySelector('.section-heading');
+  const section=$('.activity-summary');
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
-  const heading=document.createElement('span'),value=document.createElement('output'),slider=document.createElement('input'),options=document.createElement('span'),toolbar=document.createElement('div');
-  const periodControl=controls.querySelector('label');
+  const toolbar=document.createElement('div'),navigation=document.createElement('div'),title=document.createElement('h3'),calendar=document.createElement('div'),legend=document.createElement('div'),empty=document.createElement('p'),views=document.createElement('div');
   details.id='activity-details';
   summary.append($('#activity-heading'));
   content.className='activity-content';
-  heading.className='activity-period-heading';heading.textContent='Agrupar por';
-  value.id='activity-period-value';value.htmlFor='activity-period';value.textContent='Día';
-  slider.type='range';slider.id='activity-period';slider.min='0';slider.max='2';slider.step='1';slider.value='0';
-  slider.setAttribute('aria-label','Agrupar por período');slider.setAttribute('aria-valuetext','Día');
-  options.className='activity-period-options';
-  for (const label of ['Día','Semana','Mes']) {const option=document.createElement('span');option.textContent=label;options.append(option);}
-  periodControl.className='activity-period-control';periodControl.replaceChildren(heading,value,slider,options);
-  toolbar.className='activity-chart-toolbar';toolbar.append($('.activity-legend'),periodControl);
-  content.append(toolbar,$('#activity-chart'),$('#activity-empty'));
+  toolbar.className='calendar-toolbar';
+  navigation.className='calendar-navigation';
+  for (const [id,label,aria] of [['activity-calendar-prev','‹','Período anterior'],['activity-calendar-next','›','Período siguiente']]) {
+    const button=document.createElement('button');button.type='button';button.id=id;button.className='calendar-nav';button.textContent=label;button.setAttribute('aria-label',aria);navigation.append(button);
+  }
+  title.id='activity-calendar-title';title.className='calendar-title';
+  views.className='calendar-view-toggle';
+  for (const [id,label] of [['activity-view-month','Mes'],['activity-view-year','Año']]) {
+    const button=document.createElement('button');button.type='button';button.id=id;button.textContent=label;button.setAttribute('aria-pressed',String(id==='activity-view-month'));views.append(button);
+  }
+  navigation.append(title);
+  toolbar.append(navigation,views);
+  calendar.id='activity-calendar';calendar.setAttribute('aria-live','polite');
+  legend.className='calendar-legend';legend.setAttribute('aria-label','Leyenda del calendario');
+  for (const [className,label] of [['calendar-application-count','Postulaciones'],['calendar-rejection-count','Rechazos']]) {
+    const item=document.createElement('span'),swatch=document.createElement('i');swatch.className=className;item.append(swatch,document.createTextNode(label));legend.append(item);
+  }
+  empty.id='activity-calendar-empty';empty.className='muted';empty.textContent='No hay postulaciones ni rechazos con fecha registrada.';empty.hidden=true;
+  content.append(toolbar,legend,calendar,empty);
   details.append(summary,content);
   section.replaceChildren(details);
   details.open=false;
@@ -101,7 +167,7 @@ setupActivityDisclosure();
 function render() {
   renderCompanyHeatmap(offers);
   renderRejectionChart();
-  renderActivityGroups();
+  renderActivityCalendar();
   renderTodayCounts();
   $('#offer-editor-home').append($('#offer-editor'));
   $('#offers').replaceChildren();
@@ -341,12 +407,10 @@ $('#filter').onchange=render;
 $('#offer-company-search').oninput=render;
 $('#offer-days-filter').onchange=render;
 $('#offer-url-search').oninput=()=>{if ($('#offer-url-search').value.trim()) $('#filter').value='';render();};
-$('#activity-period').oninput=event=>{
-  const label=['Día','Semana','Mes'][Number(event.currentTarget.value)];
-  $('#activity-period-value').textContent=label;
-  event.currentTarget.setAttribute('aria-valuetext',label);
-  renderActivityGroups();
-};
+$('#activity-calendar-prev').onclick=()=>{activityCalendarDate.setUTCMonth(activityCalendarDate.getUTCMonth()-(activityCalendarView==='month'?1:12));renderActivityCalendar();};
+$('#activity-calendar-next').onclick=()=>{activityCalendarDate.setUTCMonth(activityCalendarDate.getUTCMonth()+(activityCalendarView==='month'?1:12));renderActivityCalendar();};
+$('#activity-view-month').onclick=()=>{activityCalendarView='month';renderActivityCalendar();};
+$('#activity-view-year').onclick=()=>{activityCalendarView='year';renderActivityCalendar();};
 $('#reset-offer-filters').onclick=()=>{
   $('#offer-company-search').value=''; $('#offer-url-search').value=''; $('#offer-days-filter').value=''; $('#filter').value=''; render();
 };

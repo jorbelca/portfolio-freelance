@@ -4,39 +4,14 @@ import {offerState} from './offer-state.js';
 
 const madridDate=now=>now.toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'});
 
-function periodKey(date,period) {
-  if (period==='month') return date.slice(0,7);
-  if (period==='week') {
-    const start=new Date(`${date}T00:00:00Z`);
-    start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7));
-    return start.toISOString().slice(0,10);
-  }
-  return date;
-}
-
-function periodLabel(key,period) {
-  const date=new Date(`${key}${period==='month'?'-01':''}T00:00:00Z`);
-  if (period==='month') {
-    const label=date.toLocaleDateString('es-ES',{timeZone:'UTC',month:'long',year:'numeric'});
-    return label[0].toLocaleUpperCase('es-ES')+label.slice(1);
-  }
-  if (period==='week') {
-    const end=new Date(date);
-    end.setUTCDate(end.getUTCDate()+6);
-    const format=value=>value.toLocaleDateString('es-ES',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'});
-    return `${format(date)} – ${format(end)}`;
-  }
-  return date.toLocaleDateString('es-ES',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'});
-}
-
-export function groupPostulations(offers,period='day') {
-  if (!['day','week','month'].includes(period)) throw new Error('Agrupación inválida');
-  const groups=new Map();
+export function dailyPostulations(offers) {
+  const days={};
   const add=(date,kind)=>{
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    const key=periodKey(date,period);
-    if (!groups.has(key)) groups.set(key,{key,label:periodLabel(key,period),applications:0,rejections:0});
-    groups.get(key)[kind]++;
+    const parsed=new Date(`${date}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0,10)!==date) return;
+    days[date] ||= {applications:0,rejections:0};
+    days[date][kind]++;
   };
   for (const offer of offers) {
     if (offer.application_state && offer.application_state!=='sin_candidatura') {
@@ -48,7 +23,7 @@ export function groupPostulations(offers,period='day') {
       add(madridDate(new Date(offer.state_changed_at)),'rejections');
     }
   }
-  return [...groups.values()].sort((a,b)=>b.key.localeCompare(a.key));
+  return days;
 }
 
 export function matchesOfferUrl(offer,query) {
