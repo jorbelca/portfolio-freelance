@@ -40,10 +40,15 @@ function renderRejectionChart() {
   $('#rejection-total').textContent=`${rejected.length} ofertas rechazadas — ${entries.length} causas`;
   $('#rejection-empty').hidden=entries.length>0;
   for (const [cause,count] of entries) {
-    const row=document.createElement('li'),label=document.createElement('span'),bar=document.createElement('progress'),value=document.createElement('span');
+    const row=document.createElement('li'),label=document.createElement('span'),bar=document.createElement('span'),fill=document.createElement('span'),value=document.createElement('span');
+    const percentage=Math.round(count/rejected.length*100),absoluteCount=document.createElement('span'),share=document.createElement('span');
     label.textContent=cause;
-    bar.max=rejected.length;bar.value=count;bar.setAttribute('aria-label',`${cause}: ${count} de ${rejected.length} rechazos`);
-    value.className='rejection-count';value.textContent=`${count} — ${Math.round(count/rejected.length*100)} %`;
+    bar.className='rejection-bar';bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(percentage));bar.setAttribute('aria-label',`${cause}: ${percentage}% (${count} de ${rejected.length} rechazos)`);
+    fill.className='rejection-bar-fill';fill.setAttribute('aria-hidden','true');fill.style.width=`${percentage}%`;bar.append(fill);
+    value.className='rejection-count';
+    absoluteCount.className='rejection-absolute';absoluteCount.textContent=count;
+    share.className='rejection-share';share.classList.toggle('rejection-share-on-fill',percentage>=50);share.textContent=`${percentage}%`;share.style.setProperty('--rejection-share',`${percentage}%`);
+    value.append(absoluteCount,share);
     row.append(label,bar,value);chart.append(row);
   }
 }
