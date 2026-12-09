@@ -1,3 +1,7 @@
 node_modules/
 .env
 reports/
+
+# Artefacto generado para Neon Functions.
+/deploy/oauth-browser.generated.js
+.env.empleo-mcp

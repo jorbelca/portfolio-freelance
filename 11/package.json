@@ -7,12 +7,21 @@
     "mcp": "node src/mcp-stdio.js",
     "migrate": "node --env-file=.env src/migrate.js",
     "setup:n8n": "node --env-file=.env scripts/setup-n8n.js",
-    "test": "node --test"
+    "test": "node --test",
+    "build:neon-mcp": "node deploy/build-empleo-mcp.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@neon/auth": "0.8.2",
+    "@neon/functions": "0.11.0",
+    "@neon/oauth": "0.3.0",
+    "hono": "4.13.23",
     "pg": "^8.16.3",
     "playwright": "1.64.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@neon/config": "1.14.17",
+    "esbuild": "0.28.2"
   }
 }

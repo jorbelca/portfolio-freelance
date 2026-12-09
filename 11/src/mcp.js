@@ -53,7 +53,7 @@ export function integrationCatalog() {
   return {tools,http_endpoints:httpEndpoints};
 }
 
-export function createMcpServer({request,readOnly=false,catalog}) {
+export function createMcpServer({request,readOnly=false,catalog,guide}) {
   const server=catalog?null:new McpServer({name:'empleo-workflow',version:'1.0.0'},{instructions,maxToolInputElements:200});
   function tool(name,description,inputSchema,read,handler,idempotent=read) {
     if (readOnly && !read) return;
@@ -89,7 +89,7 @@ export function createMcpServer({request,readOnly=false,catalog}) {
   tool('create_action','Crea una acción de seguimiento. Ante respuesta perdida, consulta list_actions antes de repetir.',{offer_id:uuid,...actionSchema},false,({offer_id,...input})=>request(`offers/${offer_id}/actions`,'POST',input));
   tool('update_action','Actualiza una acción con su version; usa list_actions para leerla antes.',{offer_id:uuid,action_id:uuid,expected_version:revision,...actionSchema},false,({offer_id,action_id,expected_version,...input})=>request(`offers/${offer_id}/actions/${action_id}`,'PUT',{version:expected_version,...input}));
   if (catalog) return;
-  server.registerResource('guide','empleo://guide',{description:'Guía operativa de MCP, límites y recuperación de errores.',mimeType:'text/markdown'},async uri=>({contents:[{uri:uri.href,mimeType:'text/markdown',text:await readFile(new URL('../MCP.md',import.meta.url),'utf8')}]}));
+  server.registerResource('guide','empleo://guide',{description:'Guía operativa de MCP, límites y recuperación de errores.',mimeType:'text/markdown'},async uri=>({contents:[{uri:uri.href,mimeType:'text/markdown',text:guide ?? await readFile(new URL('../MCP.md',import.meta.url),'utf8')}]}));
   server.registerResource('catalogs','empleo://catalogs',{mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify(await request('catalogs'))}]}));
   return server;
 }
