@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {publicationIdentity,samePublication} from '../public/identity.js';
 import {checkHistory} from '../src/store.js';
+test('ignora el parámetro source de seguimiento al comparar URLs',()=>{
+  const saved='https://taptapnetworks.applytojob.com/apply/i7SWICv0u8/AI-Automation-Engineer-entry-Level';
+  assert.equal(samePublication(saved,`${saved}?source=GS`),true);
+});
+test('identifica ofertas de Sistema Nacional de Empleo por ID estable, no por idFlujo',()=>{
+  const saved='https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=GHsOsELa6PmCjijsewddYRt0705';
+  const queried='https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=Oq5oo6gAFGyi9cXJnVZswK62331';
+  assert.equal(publicationIdentity(queried),'sistemanacionalempleo:172026002169');
+  assert.equal(samePublication(saved,queried),true);
+  assert.equal(samePublication(saved,queried.replace('172026002169','172026002170')),false);
+  assert.equal(publicationIdentity('https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?idFlujo=flow'),null);
+  assert.equal(publicationIdentity(queried.replace('sistemanacionalempleo.es','example.es')),null);
+});
 test('reconoce variantes sin confundir tenant, portal ni enlaces genéricos',()=>{
   assert.equal(samePublication('https://www.infojobs.net/a/dev/of-i123abc?utm_source=x','https://www.infojobs.net/b/other/of-i123abc'),true);
   assert.equal(samePublication('https://emploive.com/home/jobs/8612917','https://emploive.com/jobs/8612917/junior'),true);

@@ -11,6 +11,18 @@ test('URL search matches primary and alternative URLs, ignores case and surround
   assert.equal(matchesOfferUrl({},'missing'),false);
 });
 
+test('URL search ignores the source tracking parameter',()=>{
+  const saved='https://taptapnetworks.applytojob.com/apply/i7SWICv0u8/AI-Automation-Engineer-entry-Level';
+  assert.equal(matchesOfferUrl({url:saved},`${saved}?source=GS`),true);
+});
+
+test('URL search matches Sistema Nacional de Empleo by its stable offer ID',()=>{
+  const saved='https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=GHsOsELa6PmCjijsewddYRt0705';
+  const queried='https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=Oq5oo6gAFGyi9cXJnVZswK62331';
+  assert.equal(matchesOfferUrl({url:saved},queried),true);
+  assert.equal(matchesOfferUrl({url:saved},queried.replace('172026002169','172026002170')),false);
+});
+
 test('URL search finds the saved Workday application by tenant and full requisition ID',()=>{
   const saved='https://juliusbaer.wd3.myworkdayjobs.com/en-US/External/job/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1';
   const variant='https://juliusbaer.wd3.myworkdayjobs.com/External/job/Madrid/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1?utm_source=spain-devjobs.com&utm_medium=job_board';

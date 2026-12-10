@@ -111,6 +111,11 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     const batchUrls=['https://empleate.gob.es/empleo/?utm_source=test#/oferta/1859059125','https://example.test/not-applied'];
     assert.deepEqual(await ok('check_offers_batch',{urls:batchUrls}),{results:batchUrls.map((url,index)=>({url,applied:index===0}))});
     assert.equal((await call('check_offers_batch',{urls:[]})).isError,true);
+    const applytojobUrl='https://taptapnetworks.applytojob.com/apply/i7SWICv0u8/AI-Automation-Engineer-entry-Level';
+    await ok('add_publication',{offer_id:offer.id,url:applytojobUrl});
+    assert.equal((await ok('check_history',{url:`${applytojobUrl}?source=GS`})).matches[0].id,offer.id);
+    assert.deepEqual(await ok('check_offers_batch',{urls:[`${applytojobUrl}?source=GS`]}),{results:[{url:`${applytojobUrl}?source=GS`,applied:true}]});
+    await admin.query('DELETE FROM publications WHERE url=$1',[applytojobUrl]);
     const workdaySaved='https://juliusbaer.wd3.myworkdayjobs.com/en-US/External/job/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1';
     const workdayVariant='https://juliusbaer.wd3.myworkdayjobs.com/External/job/Madrid/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1?utm_source=spain-devjobs.com&utm_medium=job_board';
     const indraSaved='https://careers.indragroup.com/Minsait/job/Madrid-Desarrolladora-Junior-Java-MD/978237755/';
@@ -121,6 +126,8 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     const identityUrls=[
       euresSaved,
       euresVariant,
+      'https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=GHsOsELa6PmCjijsewddYRt0705',
+      'https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=Oq5oo6gAFGyi9cXJnVZswK62331',
       'https://www.infojobs.net/a/dev/of-i123abc?utm_source=x',
       'https://es.linkedin.com/jobs/view/dev-123456',
       'https://apply.workable.com/a/j/AB12/',
@@ -141,6 +148,12 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     for(const url of identityUrls) {
       assert.equal((await admin.query('SELECT publication_identity($1) AS identity',[url])).rows[0].identity,publicationIdentity(url));
     }
+    const systemSaved=identityUrls.find(url=>url.includes('sistemanacionalempleo.es'));
+    const systemQuery=identityUrls.find(url=>url.includes('idFlujo=Oq5oo'));
+    await ok('add_publication',{offer_id:offer.id,url:systemSaved});
+    assert.equal((await ok('check_history',{url:systemQuery})).matches[0].id,offer.id);
+    assert.deepEqual(await ok('check_offers_batch',{urls:[systemQuery]}),{results:[{url:systemQuery,applied:true}]});
+    await admin.query('DELETE FROM publications WHERE url=$1',[systemSaved]);
     await ok('add_publication',{offer_id:offer.id,url:'https://es.linkedin.com/jobs/view/dev-123456'});
     assert.deepEqual(await ok('check_offers_batch',{urls:['https://www.linkedin.com/jobs/view/123456','https://www.linkedin.com/jobs/view/123457']}),{results:[{url:'https://www.linkedin.com/jobs/view/123456',applied:true},{url:'https://www.linkedin.com/jobs/view/123457',applied:false}]});
     await admin.query("DELETE FROM publications WHERE url='https://es.linkedin.com/jobs/view/dev-123456'");
