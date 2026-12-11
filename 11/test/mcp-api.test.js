@@ -126,6 +126,8 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     const identityUrls=[
       euresSaved,
       euresVariant,
+      'https://jobs.ashbyhq.com/almedia/ebbef1cb-ea12-4e5d-93ec-3e18359457e1',
+      'https://jobs.ashbyhq.com/almedia/ebbef1cb-ea12-4e5d-93ec-3e18359457e1/',
       'https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=GHsOsELa6PmCjijsewddYRt0705',
       'https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?modo=inicio&id=172026002169&ret=B&idFlujo=Oq5oo6gAFGyi9cXJnVZswK62331',
       'https://www.infojobs.net/a/dev/of-i123abc?utm_source=x',
@@ -150,6 +152,12 @@ test('MCP HTTP comparte validaciones, versiones y seguimiento en un esquema aisl
     }
     const systemSaved=identityUrls.find(url=>url.includes('sistemanacionalempleo.es'));
     const systemQuery=identityUrls.find(url=>url.includes('idFlujo=Oq5oo'));
+    const ashbySaved=identityUrls.find(url=>url.includes('jobs.ashbyhq.com'));
+    const ashbyQuery=identityUrls.find(url=>url.includes('jobs.ashbyhq.com') && url.endsWith('/'));
+    await ok('add_publication',{offer_id:offer.id,url:ashbySaved});
+    assert.equal((await ok('check_history',{url:ashbyQuery})).matches[0].id,offer.id);
+    assert.deepEqual(await ok('check_offers_batch',{urls:[ashbyQuery]}),{results:[{url:ashbyQuery,applied:true}]});
+    await admin.query('DELETE FROM publications WHERE url=$1',[ashbySaved]);
     await ok('add_publication',{offer_id:offer.id,url:systemSaved});
     assert.equal((await ok('check_history',{url:systemQuery})).matches[0].id,offer.id);
     assert.deepEqual(await ok('check_offers_batch',{urls:[systemQuery]}),{results:[{url:systemQuery,applied:true}]});

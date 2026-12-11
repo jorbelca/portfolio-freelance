@@ -15,6 +15,15 @@ test('identifica ofertas de Sistema Nacional de Empleo por ID estable, no por id
   assert.equal(publicationIdentity('https://www.sistemanacionalempleo.es/OfertaDifusionWEB/detalleOferta.do?idFlujo=flow'),null);
   assert.equal(publicationIdentity(queried.replace('sistemanacionalempleo.es','example.es')),null);
 });
+test('identifica URLs Ashby con o sin barra final sin confundir tenant ni oferta',()=>{
+  const saved='https://jobs.ashbyhq.com/almedia/ebbef1cb-ea12-4e5d-93ec-3e18359457e1';
+  const queried=`${saved}/`;
+  assert.equal(publicationIdentity(queried),'ashby:almedia:ebbef1cb-ea12-4e5d-93ec-3e18359457e1');
+  assert.equal(samePublication(saved,queried),true);
+  assert.equal(samePublication(saved,queried.replace('almedia','another-tenant')),false);
+  assert.equal(samePublication(saved,queried.replace('ebbef1cb-ea12-4e5d-93ec-3e18359457e1','ebbef1cb-ea12-4e5d-93ec-3e18359457e2')),false);
+  assert.equal(publicationIdentity('https://jobs.ashbyhq.com/almedia/not-a-job-id/'),null);
+});
 test('reconoce variantes sin confundir tenant, portal ni enlaces genéricos',()=>{
   assert.equal(samePublication('https://www.infojobs.net/a/dev/of-i123abc?utm_source=x','https://www.infojobs.net/b/other/of-i123abc'),true);
   assert.equal(samePublication('https://emploive.com/home/jobs/8612917','https://emploive.com/jobs/8612917/junior'),true);

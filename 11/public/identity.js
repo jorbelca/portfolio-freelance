@@ -25,6 +25,7 @@ export function publicationIdentity(value) {
   if (host==='emploive.com' && (match=path.match(/^(?:\/home)?\/jobs\/(\d+)(?:\/|$)/))) return `emploive:${match[1]}`;
   if (host==='europa.eu' && (match=path.match(/^\/eures\/portal\/jv-se\/jv-details\/([A-Za-z0-9_-]+=*)\/?$/))) return `eures:${match[1]}`;
   if (host==='sistemanacionalempleo.es' && path==='/OfertaDifusionWEB/detalleOferta.do' && (match=url.search.match(/[?&]id=(\d+)(?:&|$)/i))) return `sistemanacionalempleo:${match[1]}`;
+  if (host==='jobs.ashbyhq.com' && (match=path.match(/^\/([^/]+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i))) return `ashby:${match[1].toLowerCase()}:${match[2].toLowerCase()}`;
   if (host==='careers.indragroup.com' && (match=path.match(/^\/(?:[a-z0-9-]+\/)?job\/[^/]+\/(\d+)\/?$/i))) return `indra:${match[1]}`;
   if (['careers.viaplaygroup.com','nent.teamtailor.com'].includes(host) && (match=path.match(/^\/jobs\/(\d+)(?:-[^/]+)?\/?$/i))) return `teamtailor:nent:${match[1]}`;
   if (/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(host) && (match=path.match(/^\/(?:[^/]+\/)?[^/]+\/job\/(?:[^/]+\/)*[^/]*_((?:jr|r)-?\d+(?:-\d+)*)\/?$/i))) return `workday:${host}:${match[1].toLowerCase()}`;

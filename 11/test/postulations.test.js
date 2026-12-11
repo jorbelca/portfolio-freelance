@@ -23,6 +23,12 @@ test('URL search matches Sistema Nacional de Empleo by its stable offer ID',()=>
   assert.equal(matchesOfferUrl({url:saved},queried.replace('172026002169','172026002170')),false);
 });
 
+test('URL search matches Ashby offers with or without a trailing slash',()=>{
+  const saved='https://jobs.ashbyhq.com/almedia/ebbef1cb-ea12-4e5d-93ec-3e18359457e1';
+  assert.equal(matchesOfferUrl({url:saved},`${saved}/`),true);
+  assert.equal(matchesOfferUrl({url:saved},`${saved.slice(0,-1)}2/`),false);
+});
+
 test('URL search finds the saved Workday application by tenant and full requisition ID',()=>{
   const saved='https://juliusbaer.wd3.myworkdayjobs.com/en-US/External/job/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1';
   const variant='https://juliusbaer.wd3.myworkdayjobs.com/External/job/Madrid/Junior-Frontend-Engineer-100---f-m-d-_r-20206-1?utm_source=spain-devjobs.com&utm_medium=job_board';
