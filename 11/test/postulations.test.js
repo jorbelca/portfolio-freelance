@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchesOfferUrl,filterPostulations,dailyPostulations,applicationsToday,rejectionsToday} from '../public/postulations.js';
+import {matchesOfferUrl,filterPostulations,dailyPostulations,periodPostulations,applicationsToday,rejectionsToday} from '../public/postulations.js';
 
 test('URL search matches primary and alternative URLs, ignores case and surrounding whitespace',()=>{
   const offer={url:'https://example.com/Job/123',publications:[{url:'https://portal.es/456'}]};
@@ -112,6 +112,28 @@ test('calendar counts applications by submission date and rejections by Madrid c
     '2026-03-02':{applications:1,rejections:2},
     '2026-02-28':{applications:1,rejections:0}
   });
+});
+
+test('activity periods aggregate days, weeks and months and fill gaps',()=>{
+  const offers=[
+    {application_state:'enviada',submitted_at:'2026-03-01T00:00:00Z'},
+    {application_state:'rechazada_empresa',submitted_at:'2026-03-02T00:00:00Z',state_changed_at:'2026-03-01T23:30:00Z'},
+    {application_state:'rechazada_empresa',submitted_at:'2026-04-04T00:00:00Z',state_changed_at:'2026-04-04T09:00:00Z'}
+  ];
+  assert.deepEqual(periodPostulations(offers,'week').map(({key,applications,rejections})=>({key,applications,rejections})),[
+    {key:'2026-02-23',applications:1,rejections:0},
+    {key:'2026-03-02',applications:1,rejections:1},
+    {key:'2026-03-09',applications:0,rejections:0},
+    {key:'2026-03-16',applications:0,rejections:0},
+    {key:'2026-03-23',applications:0,rejections:0},
+    {key:'2026-03-30',applications:1,rejections:1}
+  ]);
+  assert.deepEqual(periodPostulations(offers,'month').map(({key,applications,rejections})=>({key,applications,rejections})),[
+    {key:'2026-03',applications:2,rejections:1},
+    {key:'2026-04',applications:1,rejections:1}
+  ]);
+  assert.deepEqual(periodPostulations([],'day'),[]);
+  assert.throws(()=>periodPostulations(offers,'year'),RangeError);
 });
 
 test('company or URL search combines with submission period and status filters',()=>{

@@ -26,6 +26,47 @@ export function dailyPostulations(offers) {
   return days;
 }
 
+export function periodPostulations(offers,period='day') {
+  if (!['day','week','month'].includes(period)) throw new RangeError(`Unsupported activity period: ${period}`);
+  const days=dailyPostulations(offers),dates=Object.keys(days).sort();
+  if (!dates.length) return [];
+  const startOfPeriod=date=>{
+    const start=new Date(`${date}T00:00:00Z`);
+    if (period==='week') start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
+    if (period==='month') start.setUTCDate(1);
+    return start;
+  };
+  const keyOf=date=>period==='month'?date.slice(0,7):date;
+  const totals=new Map();
+  for (const [date,counts] of Object.entries(days)) {
+    const key=keyOf(startOfPeriod(date).toISOString().slice(0,10));
+    const total=totals.get(key) || {applications:0,rejections:0};
+    total.applications+=counts.applications;
+    total.rejections+=counts.rejections;
+    totals.set(key,total);
+  }
+  const first=startOfPeriod(dates[0]),last=startOfPeriod(dates.at(-1)),result=[];
+  const formatter=new Intl.DateTimeFormat('es-ES',period==='day'
+    ?{day:'numeric',month:'short',timeZone:'UTC'}
+    :period==='week'
+      ?{day:'numeric',month:'short',timeZone:'UTC'}
+      :{month:'short',year:'numeric',timeZone:'UTC'});
+  for (let current=new Date(first);current<=last;) {
+    const key=period==='month'?current.toISOString().slice(0,7):current.toISOString().slice(0,10);
+    const dateLabel=formatter.format(current);
+    result.push({
+      key,
+      label:period==='week'?`Semana del ${dateLabel}`:dateLabel,
+      applications:totals.get(key)?.applications || 0,
+      rejections:totals.get(key)?.rejections || 0
+    });
+    if (period==='week') current.setUTCDate(current.getUTCDate()+7);
+    else if (period==='month') current.setUTCMonth(current.getUTCMonth()+1);
+    else current.setUTCDate(current.getUTCDate()+1);
+  }
+  return result;
+}
+
 export function matchesOfferUrl(offer,query) {
   const term=query.trim();
   if (!term) return true;
